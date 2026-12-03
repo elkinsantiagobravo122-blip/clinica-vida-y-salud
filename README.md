@@ -35,7 +35,11 @@ El registro público crea cuentas de **recepción** con una prueba gratis de **1
   - extender la prueba **15 días**;
   - **bloquear** o **desbloquear** una cuenta.
 - Las cuentas con `admin: true` están protegidas y no se pueden bloquear desde el panel.
-- La activación de Premium es manual (como la opción manual de pinta conmigo). Si más adelante se conecta una pasarela de pago, el cambio de plan debe hacerse solo tras un evento de pago firmado y verificado en el servidor.
+- Cada activación **suma** 30 días al premium existente; no reinicia el contador. La extensión de prueba también suma 15 días.
+- **Pago manual con PayPal:** en la pantalla de vencimiento y en **Ajustes** aparece el botón “Pagar premium (2 USD)”. El enlace está en `public/app.js`:
+  `https://paypal.me/pintaconmigo227/2USD`.
+  El usuario paga, muestra el comprobante a un administrador y este activa los 30 días desde **Administración**. El enlace es público (no es un secreto) y se puede cambiar sin tocar las reglas.
+- Si más adelante se quiere cobro automático, el cambio de plan debe hacerse solo tras un evento de pago firmado y verificado en el servidor (por ejemplo, webhook de PayPal o Stripe). No se debe activar premium confiando solo en el navegador.
 
 ## Seguridad
 
