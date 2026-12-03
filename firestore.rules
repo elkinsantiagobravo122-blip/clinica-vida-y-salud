@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isDoctor() {
+      return signedIn() && userRole() == 'doctor';
+    }
+
+    function isReceptionist() {
+      return signedIn() && userRole() == 'receptionist';
+    }
+
+    function isStaff() {
+      return isDoctor() || isReceptionist();
+    }
+
+    // Perfil: cada usuario lee el suyo. El registro solo crea recepción.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+                    && request.auth.uid == uid
+                    && request.resource.data.role == 'receptionist'
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    match /patients/{doc} {
+      allow read: if isStaff();
+      allow create, update: if isStaff();
+      allow delete: if false;
+    }
+
+    match /tokens/{doc} {
+      allow read, write: if isStaff();
+    }
+
+    match /prescriptions/{doc} {
+      allow read: if isStaff();
+      allow create, update: if isDoctor();
+      allow delete: if false;
+    }
+
+    match /bills/{doc} {
+      allow read: if isStaff();
+      allow create, update: if isReceptionist();
+      allow delete: if false;
+    }
+
+    match /appointments/{doc} {
+      allow read: if isStaff();
+      allow create, update: if isReceptionist();
+      allow delete: if false;
+    }
+
+    match /counters/{doc} {
+      allow read, write: if isStaff();
+    }
+
+    match /auditLogs/{doc} {
+      allow read, create: if isStaff();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
