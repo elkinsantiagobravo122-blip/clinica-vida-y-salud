@@ -87,19 +87,19 @@ service cloud.firestore {
 
     match /prescriptions/{doc} {
       allow read: if isStaff();
-      allow create, update: if isDoctor() || isAdmin();
+      allow create, update: if isStaff() && (isDoctor() || isAdmin());
       allow delete: if false;
     }
 
     match /bills/{doc} {
       allow read: if isStaff();
-      allow create, update: if isReceptionist() || isAdmin();
+      allow create, update: if isStaff() && (isReceptionist() || isAdmin());
       allow delete: if false;
     }
 
     match /appointments/{doc} {
       allow read: if isStaff();
-      allow create, update: if isReceptionist() || isAdmin();
+      allow create, update: if isStaff() && (isReceptionist() || isAdmin());
       allow delete: if false;
     }
 
