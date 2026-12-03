@@ -592,7 +592,7 @@ async function renderApp() {
         <div class="sidebar-foot">
           <div class="user-mini">
             <span class="avatar">${esc(initials(u.name))}</span>
-            <div style="min-width:0"><strong>${esc(u.name)}</strong><span>${roleLabel(u.role)}</span></div>
+            <div style="min-width:0"><strong>${esc(u.name)}</strong><span>${u.admin ? "Administración" : roleLabel(u.role)}</span></div>
           </div>
           <button class="btn ghost small" id="logout-btn">${icon("logout")} Cerrar sesión</button>
         </div>
@@ -603,7 +603,7 @@ async function renderApp() {
           <div><h1 id="page-title">Panel</h1><p id="page-sub">Resumen de tu clínica</p></div>
           <div class="topbar-user">
             <span class="avatar">${esc(initials(u.name))}</span>
-            <div><strong>${esc(u.name)}</strong><span>${roleLabel(u.role)}</span></div>
+            <div><strong>${esc(u.name)}</strong><span>${u.admin ? "Administración" : roleLabel(u.role)}</span></div>
           </div>
         </header>
         <main id="main"><div class="loading">Cargando…</div></main>
