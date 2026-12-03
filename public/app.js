@@ -345,9 +345,9 @@ function renderAuth(mode = "login", message = "") {
               ? '¿No tienes cuenta? <button type="button" id="to-signup">Crea una aquí</button>'
               : '¿Ya tienes cuenta? <button type="button" id="to-login">Inicia sesión</button>'}
           </div>
-          ${isLogin ? `
+          ${isLogin && ["localhost", "127.0.0.1"].includes(location.hostname) ? `
             <div class="demo-box">
-              <strong>Credenciales de demostración</strong><br>
+              <strong>Credenciales de demostración (solo local)</strong><br>
               Doctor: <code>doctor@clinicavidaysalud.com</code> / <code>password123</code><br>
               Recepción: <code>receptionist@clinicavidaysalud.com</code> / <code>password123</code>
             </div>` : ""}
