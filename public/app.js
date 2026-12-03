@@ -458,7 +458,7 @@ function renderPaywall(acc) {
             <div><span>Detalle</span><strong>${esc(acc.detail)}</strong></div>
           </div>
           <p class="sub" style="margin-top:16px">${expired
-            ? `Paga ${PREMIUM_PRICE_LABEL} con PayPal y muestra el comprobante a un administrador. Al confirmarlo, activará ${PREMIUM_DAYS} días de premium.`
+            ? `Paga ${PREMIUM_PRICE_LABEL} con PayPal y escribe el correo de tu cuenta en la nota. Luego muestra el comprobante a un administrador: al confirmarlo, activará ${PREMIUM_DAYS} días de premium.`
             : "Pide a un administrador que revise tu cuenta. Cuando la reactive, vuelve a iniciar sesión."}</p>
           <div class="row-actions" style="margin-top:18px">
             ${expired ? `<a class="btn primary" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">Pagar premium (${PREMIUM_PRICE_LABEL})</a>` : ""}
@@ -1422,7 +1422,7 @@ function renderSettings(main) {
           <div class="plan-box" style="margin-top:14px">
             <div><span>Premium</span><strong>${PREMIUM_PRICE_LABEL} · ${PREMIUM_DAYS} días</strong></div>
           </div>
-          <p class="sub" style="margin-top:10px">Paga con PayPal y muestra el comprobante a un administrador. Al confirmarlo, activará tus ${PREMIUM_DAYS} días.</p>
+          <p class="sub" style="margin-top:10px">Paga con PayPal y escribe el correo de tu cuenta en la nota. Muestra el comprobante a un administrador para activar tus ${PREMIUM_DAYS} días.</p>
           <a class="btn soft" style="margin-top:10px" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("shield")} Pagar premium (${PREMIUM_PRICE_LABEL})</a>
         ` : ""}
         <div class="row-actions" style="margin-top:20px">
