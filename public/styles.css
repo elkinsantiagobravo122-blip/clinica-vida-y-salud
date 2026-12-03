@@ -159,6 +159,8 @@ h1, h2, h3, h4, p { margin: 0; }
   font-weight: 600;
   font-size: 14px;
   line-height: 1.2;
+  cursor: pointer;
+  text-decoration: none;
   transition: transform .05s, background .15s, border-color .15s, color .15s;
   white-space: nowrap;
 }
