@@ -17,6 +17,11 @@ const auth = firebase.auth();
 const db = firebase.firestore();
 const FV = firebase.firestore.FieldValue;
 
+/* Pago manual de Premium. El enlace es público y se puede cambiar aquí. */
+const PREMIUM_PAYMENT_URL = "https://paypal.me/pintaconmigo227/2USD";
+const PREMIUM_PRICE_LABEL = "2 USD";
+const PREMIUM_DAYS = 30;
+
 /* ============ Estado ============ */
 const state = {
   user: null,
@@ -452,9 +457,12 @@ function renderPaywall(acc) {
             <div><span>Estado</span><strong>${esc(acc.label)}</strong></div>
             <div><span>Detalle</span><strong>${esc(acc.detail)}</strong></div>
           </div>
-          <p class="sub" style="margin-top:16px">Pide a un administrador que active tu plan premium. Cuando lo haga, vuelve a iniciar sesión.</p>
+          <p class="sub" style="margin-top:16px">${expired
+            ? `Paga ${PREMIUM_PRICE_LABEL} con PayPal y muestra el comprobante a un administrador. Al confirmarlo, activará ${PREMIUM_DAYS} días de premium.`
+            : "Pide a un administrador que revise tu cuenta. Cuando la reactive, vuelve a iniciar sesión."}</p>
           <div class="row-actions" style="margin-top:18px">
-            <button class="btn primary" id="pay-logout">Cerrar sesión</button>
+            ${expired ? `<a class="btn primary" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">Pagar premium (${PREMIUM_PRICE_LABEL})</a>` : ""}
+            <button class="btn ${expired ? "ghost" : "primary"}" id="pay-logout">Cerrar sesión</button>
             <button class="btn ghost" id="pay-reset">Cambiar contraseña</button>
           </div>
         </div>
@@ -478,7 +486,13 @@ auth.onAuthStateChanged(async (fbUser) => {
     return;
   }
   try {
-    const snap = await db.collection("users").doc(fbUser.uid).get();
+    let snap = await db.collection("users").doc(fbUser.uid).get();
+    // Al registrarse, el evento de auth puede llegar antes de que se guarde el perfil.
+    for (let attempt = 0; attempt < 4 && !snap.exists; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      snap = await db.collection("users").doc(fbUser.uid).get();
+    }
+    if (auth.currentUser?.uid !== fbUser.uid) return;
     if (!snap.exists) {
       await auth.signOut();
       renderAuth("login", "Tu cuenta no tiene perfil asignado. Pide al administrador que te asigne un rol.");
@@ -1292,6 +1306,7 @@ function renderAdmin(main) {
     </div>
 
     <section class="card">
+      <p class="sub" style="margin:0 0 14px">Verifica el pago en PayPal antes de activar Premium. Cada activación suma ${PREMIUM_DAYS} días.</p>
       ${list.length ? `
         <div class="table-wrap">
           <table>
@@ -1301,6 +1316,7 @@ function renderAdmin(main) {
                 const acc = accountState({ ...u, admin: u.admin === true });
                 const isSelf = u.id === state.user.uid;
                 const protectedRow = u.admin === true;
+                const premiumActive = acc.label === "Premium";
                 return `<tr data-search="${esc([u.name, u.email].join(" ").toLowerCase())}">
                   <td><div class="cell-main"><span class="avatar">${esc(initials(u.name || u.email))}</span><div><strong>${esc(u.name || "Sin nombre")}${isSelf ? " (tú)" : ""}</strong><span>${esc(u.email || "")}</span></div></div></td>
                   <td>${badge(u.role || "receptionist", { doctor: "Doctor", receptionist: "Recepción", admin: "Admin" })}</td>
@@ -1311,7 +1327,7 @@ function renderAdmin(main) {
                     <div class="row-actions">
                       ${protectedRow ? `<span class="sub">Cuenta protegida</span>` : `
                         <button class="btn soft small" data-plan="${esc(u.id)}" data-action="premium">${icon("shield")} Premium 30 días</button>
-                        <button class="btn ghost small" data-plan="${esc(u.id)}" data-action="trial">${icon("clock")} +15 días</button>
+                        ${premiumActive ? "" : `<button class="btn ghost small" data-plan="${esc(u.id)}" data-action="trial">${icon("clock")} +15 días</button>`}
                         <button class="btn ${u.blocked ? "ghost" : "danger"} small" data-plan="${esc(u.id)}" data-action="${u.blocked ? "unblock" : "block"}">${u.blocked ? "Desbloquear" : "Bloquear"}</button>
                       `}
                     </div>
@@ -1352,17 +1368,20 @@ async function updateUserPlan(uid, action) {
     return;
   }
   const patch = { planUpdatedAt: FV.serverTimestamp(), planUpdatedBy: state.user.uid };
+  const now = Date.now();
+  const currentPremium = toDate(u.premiumUntil)?.getTime() || 0;
+  const currentTrial = toDate(u.trialEndsAt)?.getTime() || 0;
   let message = "";
   if (action === "premium") {
     patch.plan = "premium";
     patch.blocked = false;
-    patch.premiumUntil = new Date(Date.now() + 30 * 86400000);
-    message = `${u.name || u.email}: premium activo por 30 días.`;
+    patch.premiumUntil = new Date(Math.max(now, currentPremium) + PREMIUM_DAYS * 86400000);
+    message = `${u.name || u.email}: +${PREMIUM_DAYS} días de premium (hasta ${fmtDate(patch.premiumUntil)}).`;
   } else if (action === "trial") {
     patch.plan = "trial";
     patch.blocked = false;
-    patch.trialEndsAt = new Date(Date.now() + 15 * 86400000);
-    message = `${u.name || u.email}: prueba extendida 15 días.`;
+    patch.trialEndsAt = new Date(Math.max(now, currentTrial) + 15 * 86400000);
+    message = `${u.name || u.email}: +15 días de prueba (hasta ${fmtDate(patch.trialEndsAt)}).`;
   } else if (action === "block") {
     patch.blocked = true;
     message = `${u.name || u.email}: cuenta bloqueada.`;
@@ -1381,6 +1400,7 @@ async function updateUserPlan(uid, action) {
 /* ============ Ajustes ============ */
 function renderSettings(main) {
   const u = state.user;
+  const acc = accountState();
   main.innerHTML = `
     <div class="page-head">
       <div><h2>Ajustes</h2><p>Tu cuenta y la información de la clínica</p></div>
@@ -1395,9 +1415,16 @@ function renderSettings(main) {
         <dl class="detail-grid">
           <div><dt>Rol</dt><dd>${badge(u.admin ? "admin" : u.role, { doctor: "Doctor", receptionist: "Recepción", admin: "Administración" })}</dd></div>
           <div><dt>Miembro desde</dt><dd>${esc(fmtDate(u.createdAt))}</dd></div>
-          <div><dt>Plan</dt><dd>${esc(accountState().label)}</dd></div>
-          <div><dt>Vigencia</dt><dd>${esc(accountState().detail)}</dd></div>
+          <div><dt>Plan</dt><dd>${esc(acc.label)}</dd></div>
+          <div><dt>Vigencia</dt><dd>${esc(acc.detail)}</dd></div>
         </dl>
+        ${!u.admin && acc.label !== "Premium" ? `
+          <div class="plan-box" style="margin-top:14px">
+            <div><span>Premium</span><strong>${PREMIUM_PRICE_LABEL} · ${PREMIUM_DAYS} días</strong></div>
+          </div>
+          <p class="sub" style="margin-top:10px">Paga con PayPal y muestra el comprobante a un administrador. Al confirmarlo, activará tus ${PREMIUM_DAYS} días.</p>
+          <a class="btn soft" style="margin-top:10px" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("shield")} Pagar premium (${PREMIUM_PRICE_LABEL})</a>
+        ` : ""}
         <div class="row-actions" style="margin-top:20px">
           <button class="btn ghost" id="reset-pass">${icon("lock")} Cambiar contraseña</button>
           <button class="btn danger" id="logout-2">${icon("logout")} Cerrar sesión</button>
