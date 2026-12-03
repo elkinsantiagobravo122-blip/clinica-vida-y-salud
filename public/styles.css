@@ -219,6 +219,25 @@ h1, h2, h3, h4, p { margin: 0; }
   font-size: 12px;
 }
 
+.plan-box {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 6px 14px;
+}
+.plan-box > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #e8f0ee;
+  font-size: 13px;
+}
+.plan-box > div:last-child { border-bottom: 0; }
+.plan-box span { color: var(--muted); }
+.plan-box strong { text-align: right; }
+
 /* ============ App shell ============ */
 .layout { display: flex; min-height: 100vh; }
 

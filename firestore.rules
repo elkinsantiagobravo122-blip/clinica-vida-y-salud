@@ -7,8 +7,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function userRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return userData().role;
+    }
+
+    function isAdmin() {
+      return signedIn() && 'admin' in userData() && userData().admin == true;
     }
 
     function isDoctor() {
@@ -19,19 +27,52 @@ service cloud.firestore {
       return signedIn() && userRole() == 'receptionist';
     }
 
-    function isStaff() {
-      return isDoctor() || isReceptionist();
+    function isBlocked() {
+      return signedIn() && 'blocked' in userData() && userData().blocked == true;
     }
 
-    // Perfil: cada usuario lee el suyo. El registro solo crea recepción.
+    function hasPremium() {
+      return signedIn()
+        && 'plan' in userData()
+        && userData().plan == 'premium'
+        && 'premiumUntil' in userData()
+        && userData().premiumUntil > request.time;
+    }
+
+    function hasTrial() {
+      return signedIn()
+        && 'trialEndsAt' in userData()
+        && userData().trialEndsAt > request.time;
+    }
+
+    function isActive() {
+      return isAdmin() || (!isBlocked() && (hasPremium() || hasTrial()));
+    }
+
+    function isStaff() {
+      return isActive() && (isDoctor() || isReceptionist() || isAdmin());
+    }
+
+    // Perfil: cada usuario lee el suyo; el admin lee todos.
+    // El registro crea una prueba de 15 días, solo para recepción.
     match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn()
                     && request.auth.uid == uid
                     && request.resource.data.role == 'receptionist'
                     && request.resource.data.email == request.auth.token.email
-                    && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'createdAt']);
-      allow update, delete: if false;
+                    && request.resource.data.plan == 'trial'
+                    && request.resource.data.blocked == false
+                    && request.resource.data.trialEndsAt > request.time + duration.value(14, 'd')
+                    && request.resource.data.trialEndsAt <= request.time + duration.value(16, 'd')
+                    && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'createdAt', 'plan', 'blocked', 'trialEndsAt']);
+      // Solo el admin gestiona plan, vencimiento y bloqueo. Nunca rol ni correo.
+      allow update: if isAdmin()
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['plan', 'premiumUntil', 'trialEndsAt', 'blocked', 'planUpdatedAt', 'planUpdatedBy'])
+                    && request.resource.data.plan in ['trial', 'premium']
+                    && request.resource.data.blocked is bool;
+      allow delete: if false;
     }
 
     match /patients/{doc} {
@@ -46,19 +87,19 @@ service cloud.firestore {
 
     match /prescriptions/{doc} {
       allow read: if isStaff();
-      allow create, update: if isDoctor();
+      allow create, update: if isDoctor() || isAdmin();
       allow delete: if false;
     }
 
     match /bills/{doc} {
       allow read: if isStaff();
-      allow create, update: if isReceptionist();
+      allow create, update: if isReceptionist() || isAdmin();
       allow delete: if false;
     }
 
     match /appointments/{doc} {
       allow read: if isStaff();
-      allow create, update: if isReceptionist();
+      allow create, update: if isReceptionist() || isAdmin();
       allow delete: if false;
     }
 

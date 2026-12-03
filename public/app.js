@@ -26,6 +26,7 @@ const state = {
   prescriptions: [],
   bills: [],
   appointments: [],
+  users: [],
   logs: [],
   pendingPatientId: null
 };
@@ -117,11 +118,34 @@ function relativeTime(value) {
 }
 
 function roleLabel(role) {
-  return role === "doctor" ? "Doctor" : role === "receptionist" ? "Recepción" : "Sin rol";
+  return role === "doctor" ? "Doctor" : role === "receptionist" ? "Recepción" : role === "admin" ? "Administración" : "Sin rol";
 }
 
 function isDoctor() { return state.user?.role === "doctor"; }
 function isReceptionist() { return state.user?.role === "receptionist"; }
+function isAdmin() { return state.user?.admin === true; }
+
+const PLAN_LABELS = { trial: "Prueba gratis", premium: "Premium" };
+
+function accountState(u = state.user) {
+  if (!u) return { active: false, blocked: true, label: "Sin cuenta", detail: "" };
+  if (u.admin) return { active: true, blocked: false, label: "Administración", detail: "Acceso completo" };
+  if (u.blocked) return { active: false, blocked: true, label: "Bloqueada", detail: "Cuenta bloqueada por administración" };
+  const now = Date.now();
+  if (u.plan === "premium" && u.premiumUntil && toDate(u.premiumUntil)?.getTime() > now) {
+    return { active: true, blocked: false, label: "Premium", detail: `Activo hasta ${fmtDate(u.premiumUntil)}` };
+  }
+  if (u.trialEndsAt && toDate(u.trialEndsAt)?.getTime() > now) {
+    return { active: true, blocked: false, label: "Prueba gratis", detail: `Termina el ${fmtDate(u.trialEndsAt)}` };
+  }
+  return { active: false, blocked: true, label: "Vencida", detail: "Tu prueba de 15 días terminó" };
+}
+
+function daysLeft(value) {
+  const d = toDate(value);
+  if (!d) return 0;
+  return Math.max(0, Math.ceil((d.getTime() - Date.now()) / 86400000));
+}
 
 const TOKEN_STATUS = { waiting: "En espera", "in-progress": "En consulta", completed: "Completado" };
 const BILL_STATUS = { pending: "Pendiente", paid: "Pagada" };
@@ -140,7 +164,8 @@ const ACTION_LABELS = {
   bill_created: "Factura creada",
   bill_paid: "Factura pagada",
   appointment_created: "Cita agendada",
-  appointment_status: "Cita actualizada"
+  appointment_status: "Cita actualizada",
+  plan_update: "Plan actualizado"
 };
 
 function errorMessage(err) {
@@ -384,6 +409,9 @@ function renderAuth(mode = "login", message = "") {
             name,
             email,
             role: "receptionist",
+            plan: "trial",
+            blocked: false,
+            trialEndsAt: new Date(Date.now() + 15 * 86400000),
             createdAt: FV.serverTimestamp()
           });
           await db.collection("auditLogs").add({
@@ -407,6 +435,42 @@ function renderAuth(mode = "login", message = "") {
   });
 }
 
+function renderPaywall(acc) {
+  const u = state.user;
+  const expired = acc.label === "Vencida";
+  appEl.innerHTML = `
+    <div class="auth">
+      ${authBrand()}
+      <section class="auth-panel">
+        <div class="auth-card">
+          <h2>${expired ? "Tu prueba terminó" : "Cuenta bloqueada"}</h2>
+          <p class="sub">${expired
+            ? "La prueba gratis de 15 días venció. Para seguir usando la clínica necesitas un plan premium."
+            : "Un administrador bloqueó esta cuenta. Escríbele para revisar tu caso."}</p>
+          <div class="plan-box">
+            <div><span>Cuenta</span><strong>${esc(u.email || "")}</strong></div>
+            <div><span>Estado</span><strong>${esc(acc.label)}</strong></div>
+            <div><span>Detalle</span><strong>${esc(acc.detail)}</strong></div>
+          </div>
+          <p class="sub" style="margin-top:16px">Pide a un administrador que active tu plan premium. Cuando lo haga, vuelve a iniciar sesión.</p>
+          <div class="row-actions" style="margin-top:18px">
+            <button class="btn primary" id="pay-logout">Cerrar sesión</button>
+            <button class="btn ghost" id="pay-reset">Cambiar contraseña</button>
+          </div>
+        </div>
+      </section>
+    </div>`;
+  $("#pay-logout").addEventListener("click", () => auth.signOut());
+  $("#pay-reset").addEventListener("click", async () => {
+    try {
+      await auth.sendPasswordResetEmail(u.email);
+      toast("Te enviamos un correo para cambiar la contraseña.");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  });
+}
+
 auth.onAuthStateChanged(async (fbUser) => {
   if (!fbUser) {
     state.user = null;
@@ -426,8 +490,18 @@ auth.onAuthStateChanged(async (fbUser) => {
       email: fbUser.email,
       name: data.name || fbUser.email,
       role: data.role || "receptionist",
+      admin: data.admin === true,
+      plan: data.plan || "trial",
+      blocked: data.blocked === true,
+      trialEndsAt: data.trialEndsAt || null,
+      premiumUntil: data.premiumUntil || null,
       createdAt: data.createdAt
     };
+    const acc = accountState();
+    if (!acc.active) {
+      renderPaywall(acc);
+      return;
+    }
     await renderApp();
   } catch (err) {
     console.error(err);
@@ -450,13 +524,15 @@ function byDateDesc(field) {
 }
 
 async function loadAll() {
-  const [patients, tokens, prescriptions, bills, appointments, logs] = await Promise.all([
+  const usersRequest = isAdmin() ? db.collection("users").limit(500).get() : Promise.resolve(null);
+  const [patients, tokens, prescriptions, bills, appointments, logs, users] = await Promise.all([
     db.collection("patients").limit(500).get(),
     db.collection("tokens").limit(500).get(),
     db.collection("prescriptions").limit(500).get(),
     db.collection("bills").limit(500).get(),
     db.collection("appointments").limit(500).get(),
-    db.collection("auditLogs").limit(60).get()
+    db.collection("auditLogs").limit(60).get(),
+    usersRequest
   ]);
   state.patients = patients.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("registeredAt"));
   state.tokens = tokens.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("issuedAt"));
@@ -468,6 +544,7 @@ async function loadAll() {
     return da - db_;
   });
   state.logs = logs.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("timestamp"));
+  state.users = users ? users.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("createdAt")) : [];
 }
 
 async function refresh() {
@@ -483,6 +560,7 @@ const NAV = [
   { id: "prescriptions", label: "Recetas", icon: "file" },
   { id: "billing", label: "Facturación", icon: "receipt" },
   { id: "appointments", label: "Citas", icon: "calendar" },
+  { id: "admin", label: "Administración", icon: "shield" },
   { id: "settings", label: "Ajustes", icon: "settings" }
 ];
 
@@ -493,6 +571,7 @@ const TITLES = {
   prescriptions: ["Recetas", "Recetas y medicamentos"],
   billing: ["Facturación", "Facturas y pagos"],
   appointments: ["Citas", "Agenda de la clínica"],
+  admin: ["Administración", "Cuentas, planes y accesos"],
   settings: ["Ajustes", "Tu cuenta y configuración"]
 };
 
@@ -507,7 +586,8 @@ async function renderApp() {
           <div><strong>Clínica Vida y Salud</strong><span>Gestión clínica</span></div>
         </div>
         <nav class="nav" id="nav">
-          ${NAV.map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join("")}
+          ${NAV.filter((n) => n.id !== "admin" || isAdmin())
+            .map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join("")}
         </nav>
         <div class="sidebar-foot">
           <div class="user-mini">
@@ -564,7 +644,8 @@ function updateNav(route) {
 
 function renderRoute() {
   if (!state.user) return;
-  const route = currentRoute();
+  let route = currentRoute();
+  if (route === "admin" && !isAdmin()) route = "dashboard";
   state.route = route;
   updateNav(route);
   const main = $("#main");
@@ -1163,6 +1244,140 @@ async function updateAppointmentStatus(id, status) {
   await refresh();
 }
 
+/* ============ Administración ============ */
+function userPlanBadge(u) {
+  const acc = accountState({ ...u, admin: u.admin === true });
+  if (acc.label === "Administración") return `<span class="badge doctor">Admin</span>`;
+  if (acc.label === "Premium") return `<span class="badge completed">Premium</span>`;
+  if (acc.label === "Prueba gratis") return `<span class="badge scheduled">Prueba</span>`;
+  if (u.blocked) return `<span class="badge cancelled">Bloqueada</span>`;
+  return `<span class="badge pending">Vencida</span>`;
+}
+
+function userValidity(u) {
+  const acc = accountState({ ...u, admin: u.admin === true });
+  if (acc.label === "Administración") return "Acceso permanente";
+  if (acc.label === "Premium") return `Hasta ${fmtDate(u.premiumUntil)} · ${daysLeft(u.premiumUntil)} días`;
+  if (acc.label === "Prueba gratis") return `Hasta ${fmtDate(u.trialEndsAt)} · ${daysLeft(u.trialEndsAt)} días`;
+  if (u.trialEndsAt) return `Venció el ${fmtDate(u.trialEndsAt)}`;
+  return "Sin vigencia";
+}
+
+function renderAdmin(main) {
+  const list = state.users;
+  const premium = list.filter((u) => accountState({ ...u, admin: false }).label === "Premium").length;
+  const trial = list.filter((u) => !u.admin && !u.blocked && accountState({ ...u, admin: false }).label === "Prueba gratis").length;
+  const expired = list.filter((u) => !u.admin && accountState({ ...u, admin: false }).label === "Vencida").length;
+  const blocked = list.filter((u) => !u.admin && u.blocked).length;
+
+  main.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Administración</h2>
+        <p>${list.length} ${list.length === 1 ? "cuenta registrada" : "cuentas registradas"} · planes y accesos</p>
+      </div>
+      <div class="page-actions">
+        <div class="search">
+          ${icon("search")}
+          <input id="admin-search" placeholder="Buscar por nombre o correo" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      ${statCard("Premium", premium, "shield", "teal", "Con plan activo")}
+      ${statCard("En prueba", trial, "clock", "amber", "Dentro de los 15 días")}
+      ${statCard("Vencidas", expired, "xCircle", "rose", "Sin plan premium")}
+      ${statCard("Bloqueadas", blocked, "lock", "blue", "Bloqueo manual")}
+    </div>
+
+    <section class="card">
+      ${list.length ? `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Cuenta</th><th>Rol</th><th>Plan</th><th>Vigencia</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="admin-body">
+              ${list.map((u) => {
+                const acc = accountState({ ...u, admin: u.admin === true });
+                const isSelf = u.id === state.user.uid;
+                const protectedRow = u.admin === true;
+                return `<tr data-search="${esc([u.name, u.email].join(" ").toLowerCase())}">
+                  <td><div class="cell-main"><span class="avatar">${esc(initials(u.name || u.email))}</span><div><strong>${esc(u.name || "Sin nombre")}${isSelf ? " (tú)" : ""}</strong><span>${esc(u.email || "")}</span></div></div></td>
+                  <td>${badge(u.role || "receptionist", { doctor: "Doctor", receptionist: "Recepción", admin: "Admin" })}</td>
+                  <td>${userPlanBadge(u)}</td>
+                  <td><div>${esc(userValidity(u))}</div><div class="sub">${acc.active ? "Acceso permitido" : "Acceso bloqueado"}</div></td>
+                  <td>${u.blocked && !u.admin ? `<span class="badge cancelled">Bloqueada</span>` : `<span class="badge completed">Activa</span>`}</td>
+                  <td>
+                    <div class="row-actions">
+                      ${protectedRow ? `<span class="sub">Cuenta protegida</span>` : `
+                        <button class="btn soft small" data-plan="${esc(u.id)}" data-action="premium">${icon("shield")} Premium 30 días</button>
+                        <button class="btn ghost small" data-plan="${esc(u.id)}" data-action="trial">${icon("clock")} +15 días</button>
+                        <button class="btn ${u.blocked ? "ghost" : "danger"} small" data-plan="${esc(u.id)}" data-action="${u.blocked ? "unblock" : "block"}">${u.blocked ? "Desbloquear" : "Bloquear"}</button>
+                      `}
+                    </div>
+                  </td>
+                </tr>`;
+              }).join("")}
+              <tr id="admin-no-results" hidden><td colspan="6"><div class="empty">No hay cuentas que coincidan con la búsqueda.</div></td></tr>
+            </tbody>
+          </table>
+        </div>` : `<div class="empty">Todavía no hay cuentas registradas.</div>`}
+    </section>`;
+
+  const search = $("#admin-search");
+  if (search) {
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      let visible = 0;
+      $$("#admin-body tr[data-search]").forEach((row) => {
+        const show = !q || row.dataset.search.includes(q);
+        row.hidden = !show;
+        if (show) visible++;
+      });
+      const empty = $("#admin-no-results");
+      if (empty) empty.hidden = visible > 0;
+    });
+  }
+
+  $$("[data-plan]", main).forEach((btn) => {
+    btn.addEventListener("click", () => updateUserPlan(btn.dataset.plan, btn.dataset.action));
+  });
+}
+
+async function updateUserPlan(uid, action) {
+  const u = state.users.find((x) => x.id === uid);
+  if (!u) return;
+  if (u.admin) {
+    toast("Las cuentas de administración están protegidas.", "error");
+    return;
+  }
+  const patch = { planUpdatedAt: FV.serverTimestamp(), planUpdatedBy: state.user.uid };
+  let message = "";
+  if (action === "premium") {
+    patch.plan = "premium";
+    patch.blocked = false;
+    patch.premiumUntil = new Date(Date.now() + 30 * 86400000);
+    message = `${u.name || u.email}: premium activo por 30 días.`;
+  } else if (action === "trial") {
+    patch.plan = "trial";
+    patch.blocked = false;
+    patch.trialEndsAt = new Date(Date.now() + 15 * 86400000);
+    message = `${u.name || u.email}: prueba extendida 15 días.`;
+  } else if (action === "block") {
+    patch.blocked = true;
+    message = `${u.name || u.email}: cuenta bloqueada.`;
+  } else if (action === "unblock") {
+    patch.blocked = false;
+    message = `${u.name || u.email}: cuenta desbloqueada.`;
+  } else {
+    return;
+  }
+  await db.collection("users").doc(uid).update(patch);
+  await log("plan_update", message);
+  toast(message);
+  await refresh();
+}
+
 /* ============ Ajustes ============ */
 function renderSettings(main) {
   const u = state.user;
@@ -1178,8 +1393,10 @@ function renderSettings(main) {
           <div><strong style="font-size:16px">${esc(u.name)}</strong><span>${esc(u.email)}</span></div>
         </div>
         <dl class="detail-grid">
-          <div><dt>Rol</dt><dd>${badge(u.role, { doctor: "Doctor", receptionist: "Recepción" })}</dd></div>
+          <div><dt>Rol</dt><dd>${badge(u.admin ? "admin" : u.role, { doctor: "Doctor", receptionist: "Recepción", admin: "Administración" })}</dd></div>
           <div><dt>Miembro desde</dt><dd>${esc(fmtDate(u.createdAt))}</dd></div>
+          <div><dt>Plan</dt><dd>${esc(accountState().label)}</dd></div>
+          <div><dt>Vigencia</dt><dd>${esc(accountState().detail)}</dd></div>
         </dl>
         <div class="row-actions" style="margin-top:20px">
           <button class="btn ghost" id="reset-pass">${icon("lock")} Cambiar contraseña</button>
@@ -1558,5 +1775,6 @@ const RENDERERS = {
   prescriptions: renderPrescriptions,
   billing: renderBilling,
   appointments: renderAppointments,
+  admin: renderAdmin,
   settings: renderSettings
 };
