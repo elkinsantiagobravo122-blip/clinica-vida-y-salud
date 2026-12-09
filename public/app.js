@@ -21,6 +21,13 @@ const FV = firebase.firestore.FieldValue;
 const PREMIUM_PAYMENT_URL = "https://paypal.me/pintaconmigo227/2USD";
 const PREMIUM_PRICE_LABEL = "2 USD";
 const PREMIUM_DAYS = 30;
+const TRIAL_DAYS = 15;
+
+/* Cuentas de demostración públicas. Solo sirven para probar la app. */
+const DEMO_ACCOUNTS = [
+  { role: "Doctor", email: "doctor@clinicavidaysalud.com", password: "password123" },
+  { role: "Recepción", email: "receptionist@clinicavidaysalud.com", password: "password123" }
+];
 
 /* ============ Estado ============ */
 const state = {
@@ -33,6 +40,8 @@ const state = {
   appointments: [],
   users: [],
   logs: [],
+  paymentRequests: [],
+  myPaymentRequest: null,
   pendingPatientId: null
 };
 
@@ -170,7 +179,8 @@ const ACTION_LABELS = {
   bill_paid: "Factura pagada",
   appointment_created: "Cita agendada",
   appointment_status: "Cita actualizada",
-  plan_update: "Plan actualizado"
+  plan_update: "Plan actualizado",
+  payment_dismissed: "Aviso de pago descartado"
 };
 
 function errorMessage(err) {
@@ -336,6 +346,189 @@ async function openForgotPassword(suggestedEmail = "") {
   });
 }
 
+/* ============ Bienvenida ============ */
+async function demoLogin(btn) {
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Entrando…";
+  try {
+    await auth.signInWithEmailAndPassword(btn.dataset.demoEmail, btn.dataset.demoPass);
+  } catch (err) {
+    toast(errorMessage(err), "error");
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+}
+
+function renderWelcome() {
+  const year = new Date().getFullYear();
+  const demoRows = DEMO_ACCOUNTS.map((a) => `
+    <div class="w-demo-row">
+      <div class="w-demo-role">${esc(a.role)}</div>
+      <div class="w-demo-data">
+        <span>Correo</span><code>${esc(a.email)}</code>
+        <span>Contraseña</span><code>${esc(a.password)}</code>
+      </div>
+      <button class="btn soft small" type="button" data-demo-email="${esc(a.email)}" data-demo-pass="${esc(a.password)}">Entrar como ${esc(a.role.toLowerCase())}</button>
+    </div>`).join("");
+
+  appEl.innerHTML = `
+    <div class="welcome">
+      <header class="w-nav">
+        <div class="w-wrap w-nav-inner">
+          <div class="brand-lockup">
+            <div class="brand-mark">+</div>
+            <div><strong>Clínica Vida y Salud</strong><span>Gestión clínica</span></div>
+          </div>
+          <div class="w-nav-actions">
+            <button class="btn ghost small" type="button" data-to-login>Iniciar sesión</button>
+            <button class="btn primary small" type="button" data-to-signup>Empezar gratis</button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="w-wrap w-hero">
+          <div class="w-hero-copy">
+            <span class="w-eyebrow">${icon("activity")} Software para clínicas pequeñas</span>
+            <h1>Tu clínica ordenada, tu equipo sin papeleo.</h1>
+            <p>Pacientes, fichas, recetas, facturación y citas en una sola aplicación. Sin instalar nada y sin cuentas complicadas: entra y atiende.</p>
+            <div class="w-cta">
+              <button class="btn primary" type="button" data-to-signup>Crear cuenta gratis</button>
+              <button class="btn ghost" type="button" data-to-login>Ya tengo cuenta</button>
+            </div>
+            <ul class="w-points">
+              <li>${icon("check")} ${TRIAL_DAYS} días de prueba gratis, sin tarjeta</li>
+              <li>${icon("check")} Acceso separado para doctor y recepción</li>
+              <li>${icon("check")} Funciona en computador, tableta y celular</li>
+            </ul>
+          </div>
+
+          <div class="w-preview" aria-hidden="true">
+            <div class="w-preview-top">
+              <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+              <span class="w-preview-url">Panel de la clínica</span>
+            </div>
+            <div class="w-preview-body">
+              <div class="w-preview-head">
+                <div><strong>Hola, Dra. Demo</strong><span>Resumen de hoy</span></div>
+                <span class="w-pill">Premium</span>
+              </div>
+              <div class="w-mini-stats">
+                <div><span>Pacientes</span><strong>128</strong></div>
+                <div><span>Fichas hoy</span><strong>14</strong></div>
+                <div><span>Por cobrar</span><strong>$ 86.000</strong></div>
+              </div>
+              <div class="w-mini-list">
+                <div><span class="w-avatar">JP</span><div><strong>Juan Pérez</strong><span>En consulta</span></div><span class="w-tag">Ficha 14</span></div>
+                <div><span class="w-avatar">MG</span><div><strong>María Gómez</strong><span>En espera</span></div><span class="w-tag">Ficha 15</span></div>
+                <div><span class="w-avatar">LC</span><div><strong>Luis Castro</strong><span>Receta lista</span></div><span class="w-tag">Ficha 16</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="w-wrap w-section">
+          <div class="w-section-head">
+            <span class="w-eyebrow">Todo lo esencial</span>
+            <h2>Menos planillas, más tiempo con tus pacientes</h2>
+            <p>Las tareas del día a día de un consultorio, resueltas en una sola pantalla.</p>
+          </div>
+          <div class="w-features">
+            <article class="w-feature">
+              <span class="w-feature-icon tone-teal">${icon("users")}</span>
+              <h3>Pacientes e historial</h3>
+              <p>Registra datos, alergias y antecedentes. Encuentra a cualquier paciente en segundos.</p>
+            </article>
+            <article class="w-feature">
+              <span class="w-feature-icon tone-amber">${icon("ticket")}</span>
+              <h3>Fichas y cola del día</h3>
+              <p>Genera fichas, controla quién espera y marca el paso a consulta sin gritar nombres.</p>
+            </article>
+            <article class="w-feature">
+              <span class="w-feature-icon tone-blue">${icon("file")}</span>
+              <h3>Recetas claras</h3>
+              <p>Deja por escrito medicamentos, dosis e indicaciones asociados a cada paciente.</p>
+            </article>
+            <article class="w-feature">
+              <span class="w-feature-icon tone-rose">${icon("receipt")}</span>
+              <h3>Facturación al día</h3>
+              <p>Cobra, marca facturas pagadas y revisa los ingresos del día sin hojas de cálculo.</p>
+            </article>
+            <article class="w-feature">
+              <span class="w-feature-icon tone-teal">${icon("calendar")}</span>
+              <h3>Citas y agenda</h3>
+              <p>Agenda, confirma y cierra citas. Todo el equipo ve el mismo calendario.</p>
+            </article>
+            <article class="w-feature">
+              <span class="w-feature-icon tone-amber">${icon("shield")}</span>
+              <h3>Roles y permisos</h3>
+              <p>Recepción gestiona pacientes y pagos; el doctor crea recetas. Cada quien ve lo que necesita.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="w-wrap w-section">
+          <div class="w-section-head">
+            <span class="w-eyebrow">Precio simple</span>
+            <h2>Empieza gratis y decide después</h2>
+          </div>
+          <div class="w-plans">
+            <article class="w-plan-card">
+              <span class="w-plan-tag">Para probar</span>
+              <h3>Prueba gratis</h3>
+              <div class="w-price">$0 <span>/ ${TRIAL_DAYS} días</span></div>
+              <ul class="w-points">
+                <li>${icon("check")} Acceso completo a todas las secciones</li>
+                <li>${icon("check")} Sin tarjeta de crédito</li>
+                <li>${icon("check")} Crea tu cuenta de recepción en un minuto</li>
+              </ul>
+              <button class="btn primary block" type="button" data-to-signup>Crear cuenta gratis</button>
+            </article>
+            <article class="w-plan-card featured">
+              <span class="w-plan-tag">Cuando la prueba termine</span>
+              <h3>Premium</h3>
+              <div class="w-price">${PREMIUM_PRICE_LABEL} <span>/ ${PREMIUM_DAYS} días</span></div>
+              <ul class="w-points">
+                <li>${icon("check")} Todo lo de la prueba, sin límite de tiempo</li>
+                <li>${icon("check")} Pago manual por PayPal, sin suscripciones</li>
+                <li>${icon("check")} Un administrador confirma tu pago y activa el acceso</li>
+              </ul>
+              <button class="btn ghost block" type="button" data-to-login>Ya soy cliente</button>
+            </article>
+          </div>
+        </section>
+
+        <section class="w-wrap w-section" id="demo">
+          <div class="w-demo">
+            <div class="w-demo-head">
+              <span class="w-eyebrow light">${icon("play")} Prueba sin registrarte</span>
+              <h2>Cuentas de demostración</h2>
+              <p>Estas cuentas son públicas y sirven solo para conocer la app. Entra con un clic o usa el correo y la contraseña que aparecen aquí abajo.</p>
+            </div>
+            <div class="w-demo-list">${demoRows}</div>
+            <p class="w-demo-note">No escribas información real de pacientes en las cuentas de demostración.</p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="w-footer">
+        <div class="w-wrap w-footer-inner">
+          <div class="brand-lockup">
+            <div class="brand-mark">+</div>
+            <div><strong>Clínica Vida y Salud</strong><span>Gestión clínica</span></div>
+          </div>
+          <p>Clínica Vida y Salud · Nariño, Colombia · Versión de demostración</p>
+          <p>© ${year} · Hecho para consultorios que quieren trabajar tranquilos.</p>
+        </div>
+      </footer>
+    </div>`;
+
+  $$("[data-to-login]", appEl).forEach((b) => b.addEventListener("click", () => renderAuth("login")));
+  $$("[data-to-signup]", appEl).forEach((b) => b.addEventListener("click", () => renderAuth("signup")));
+  $$("[data-demo-email]", appEl).forEach((b) => b.addEventListener("click", () => demoLogin(b)));
+}
+
 function renderAuth(mode = "login", message = "") {
   const isLogin = mode === "login";
   appEl.innerHTML = `
@@ -375,18 +568,22 @@ function renderAuth(mode = "login", message = "") {
               ? '¿No tienes cuenta? <button type="button" id="to-signup">Crea una aquí</button>'
               : '¿Ya tienes cuenta? <button type="button" id="to-login">Inicia sesión</button>'}
           </div>
-          ${isLogin && ["localhost", "127.0.0.1"].includes(location.hostname) ? `
+          ${isLogin ? `
             <div class="demo-box">
-              <strong>Credenciales de demostración (solo local)</strong><br>
+              <strong>Cuentas de prueba (públicas)</strong><br>
               Doctor: <code>doctor@clinicavidaysalud.com</code> / <code>password123</code><br>
               Recepción: <code>receptionist@clinicavidaysalud.com</code> / <code>password123</code>
             </div>` : ""}
+          <div class="auth-switch" style="margin-top:14px">
+            <button type="button" id="to-welcome">← Volver a la página de inicio</button>
+          </div>
         </div>
       </section>
     </div>`;
 
   $("#to-signup")?.addEventListener("click", () => renderAuth("signup"));
   $("#to-login")?.addEventListener("click", () => renderAuth("login"));
+  $("#to-welcome")?.addEventListener("click", renderWelcome);
   $("#forgot-pass")?.addEventListener("click", () => openForgotPassword($("#email").value.trim()));
 
   $("#auth-form").addEventListener("submit", async (e) => {
@@ -440,9 +637,75 @@ function renderAuth(mode = "login", message = "") {
   });
 }
 
-function renderPaywall(acc) {
+/* ============ Pago manual y avisos ============ */
+async function fetchMyPaymentRequest(uid) {
+  try {
+    const snap = await db.collection("paymentRequests").doc(uid).get();
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  } catch (err) {
+    console.warn("No se pudo leer el aviso de pago:", err);
+    return null;
+  }
+}
+
+async function sendPaymentNotice(note) {
+  const u = state.user;
+  const ref = db.collection("paymentRequests").doc(u.uid);
+  const existing = await ref.get();
+  const data = {
+    uid: u.uid,
+    email: u.email,
+    name: u.name || u.email,
+    note: String(note || "").trim(),
+    status: "pending",
+    updatedAt: FV.serverTimestamp()
+  };
+  if (!existing.exists) data.createdAt = FV.serverTimestamp();
+  await ref.set(data, { merge: true });
+  const fresh = await ref.get();
+  state.myPaymentRequest = fresh.exists
+    ? { id: fresh.id, ...fresh.data() }
+    : { id: u.uid, ...data };
+  return state.myPaymentRequest;
+}
+
+function openPaymentNotice(onDone) {
+  const u = state.user;
+  const req = state.myPaymentRequest;
+  const sent = req?.status === "pending";
+  openModal({
+    title: sent ? "Aviso de pago enviado" : "Avisar que ya pagué",
+    body: `
+      <div class="pay-steps">
+        <div><span>1</span><p>Paga <strong>${PREMIUM_PRICE_LABEL}</strong> desde el enlace de PayPal.</p></div>
+        <div><span>2</span><p>En la nota del pago escribe el correo de tu cuenta: <strong>${esc(u.email)}</strong>.</p></div>
+        <div><span>3</span><p>Envía este aviso. Un administrador verificará el pago y activará <strong>${PREMIUM_DAYS} días</strong> de premium.</p></div>
+      </div>
+      ${sent ? `<div class="notice ok">${icon("checkCircle")}<div><strong>Aviso enviado</strong><br>El ${esc(fmtDateTime(req.updatedAt || req.createdAt))} avisaste que pagaste. Está pendiente de revisión.</div></div>` : ""}
+      <form id="pay-notice-form" class="form-grid">
+        <div class="field full">
+          <label for="pay-note">Nota para el administrador (opcional)</label>
+          <textarea class="textarea" id="pay-note" name="note" placeholder="Ej.: pagué desde la cuenta de un familiar el 8 de diciembre.">${esc(req?.note || "")}</textarea>
+          <span class="hint">El aviso no activa el premium por sí solo: el administrador debe confirmar el pago.</span>
+        </div>
+      </form>`,
+    footer: `<a class="btn ghost" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("money")} Ir a PayPal</a>
+      <button class="btn primary" type="submit" form="pay-notice-form">${sent ? "Actualizar aviso" : "Enviar aviso"}</button>`
+  });
+  const form = $("#pay-notice-form");
+  submitForm(form, async () => {
+    const note = new FormData(form).get("note");
+    await sendPaymentNotice(note);
+    closeModal();
+    toast("Listo. Un administrador revisará tu pago.");
+    if (onDone) await onDone();
+  });
+}
+
+function renderPaywall(acc, request = state.myPaymentRequest) {
   const u = state.user;
   const expired = acc.label === "Vencida";
+  const pending = request?.status === "pending";
   appEl.innerHTML = `
     <div class="auth">
       ${authBrand()}
@@ -457,11 +720,13 @@ function renderPaywall(acc) {
             <div><span>Estado</span><strong>${esc(acc.label)}</strong></div>
             <div><span>Detalle</span><strong>${esc(acc.detail)}</strong></div>
           </div>
+          ${pending ? `<div class="notice ok">${icon("checkCircle")}<div><strong>Aviso de pago pendiente</strong><br>Recibido el ${esc(fmtDateTime(request.updatedAt || request.createdAt))} — el administrador lo revisará pronto.</div></div>` : ""}
           <p class="sub" style="margin-top:16px">${expired
-            ? `Paga ${PREMIUM_PRICE_LABEL} con PayPal y escribe el correo de tu cuenta en la nota. Luego muestra el comprobante a un administrador: al confirmarlo, activará ${PREMIUM_DAYS} días de premium.`
+            ? `Paga ${PREMIUM_PRICE_LABEL} con PayPal y escribe el correo de tu cuenta en la nota. Después pulsa «Ya pagué» para avisar al administrador; al confirmarlo, activará ${PREMIUM_DAYS} días de premium.`
             : "Pide a un administrador que revise tu cuenta. Cuando la reactive, vuelve a iniciar sesión."}</p>
           <div class="row-actions" style="margin-top:18px">
-            ${expired ? `<a class="btn primary" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">Pagar premium (${PREMIUM_PRICE_LABEL})</a>` : ""}
+            ${expired ? `<a class="btn primary" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">Pagar premium (${PREMIUM_PRICE_LABEL})</a>
+            <button class="btn soft" id="pay-notice">${icon("checkCircle")} ${pending ? "Ya pagué · ver aviso" : "Ya pagué"}</button>` : ""}
             <button class="btn ${expired ? "ghost" : "primary"}" id="pay-logout">Cerrar sesión</button>
             <button class="btn ghost" id="pay-reset">Cambiar contraseña</button>
           </div>
@@ -469,6 +734,9 @@ function renderPaywall(acc) {
       </section>
     </div>`;
   $("#pay-logout").addEventListener("click", () => auth.signOut());
+  $("#pay-notice")?.addEventListener("click", () => openPaymentNotice(async () => {
+    renderPaywall(acc, state.myPaymentRequest);
+  }));
   $("#pay-reset").addEventListener("click", async () => {
     try {
       await auth.sendPasswordResetEmail(u.email);
@@ -482,7 +750,8 @@ function renderPaywall(acc) {
 auth.onAuthStateChanged(async (fbUser) => {
   if (!fbUser) {
     state.user = null;
-    renderAuth("login");
+    state.myPaymentRequest = null;
+    renderWelcome();
     return;
   }
   try {
@@ -513,7 +782,8 @@ auth.onAuthStateChanged(async (fbUser) => {
     };
     const acc = accountState();
     if (!acc.active) {
-      renderPaywall(acc);
+      state.myPaymentRequest = await fetchMyPaymentRequest(fbUser.uid);
+      renderPaywall(acc, state.myPaymentRequest);
       return;
     }
     await renderApp();
@@ -539,14 +809,19 @@ function byDateDesc(field) {
 
 async function loadAll() {
   const usersRequest = isAdmin() ? db.collection("users").limit(500).get() : Promise.resolve(null);
-  const [patients, tokens, prescriptions, bills, appointments, logs, users] = await Promise.all([
+  const requestsRequest = isAdmin() ? db.collection("paymentRequests").limit(200).get() : Promise.resolve(null);
+  const myRequest = db.collection("paymentRequests").doc(state.user.uid).get()
+    .catch((err) => { console.warn("Aviso de pago:", err); return null; });
+  const [patients, tokens, prescriptions, bills, appointments, logs, users, requests, mine] = await Promise.all([
     db.collection("patients").limit(500).get(),
     db.collection("tokens").limit(500).get(),
     db.collection("prescriptions").limit(500).get(),
     db.collection("bills").limit(500).get(),
     db.collection("appointments").limit(500).get(),
     db.collection("auditLogs").limit(60).get(),
-    usersRequest
+    usersRequest,
+    requestsRequest,
+    myRequest
   ]);
   state.patients = patients.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("registeredAt"));
   state.tokens = tokens.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("issuedAt"));
@@ -559,6 +834,12 @@ async function loadAll() {
   });
   state.logs = logs.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("timestamp"));
   state.users = users ? users.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("createdAt")) : [];
+  state.paymentRequests = requests
+    ? requests.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byDateDesc("updatedAt"))
+    : [];
+  state.myPaymentRequest = mine && mine.exists
+    ? { id: mine.id, ...mine.data() }
+    : (isAdmin() ? state.paymentRequests.find((r) => r.id === state.user.uid) || null : null);
 }
 
 async function refresh() {
@@ -591,6 +872,7 @@ const TITLES = {
 
 async function renderApp() {
   const u = state.user;
+  const pendingPayments = state.paymentRequests.filter((r) => r.status === "pending").length;
   appEl.innerHTML = `
     <div class="layout">
       <div class="nav-overlay" id="nav-overlay"></div>
@@ -601,7 +883,7 @@ async function renderApp() {
         </div>
         <nav class="nav" id="nav">
           ${NAV.filter((n) => n.id !== "admin" || isAdmin())
-            .map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join("")}
+            .map((n) => `<a class="nav-link" href="#/${n.id}" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span>${n.id === "admin" && pendingPayments ? `<span class="nav-badge">${pendingPayments}</span>` : ""}</a>`).join("")}
         </nav>
         <div class="sidebar-foot">
           <div class="user-mini">
@@ -721,6 +1003,9 @@ function renderDashboard(main) {
     return d && d.getTime() >= Date.now() && (a.status === "scheduled" || a.status === "confirmed");
   }).length;
   const recent = state.logs.slice(0, 6);
+  const pendingPayments = isAdmin()
+    ? state.paymentRequests.filter((r) => r.status === "pending")
+    : [];
 
   main.innerHTML = `
     <div class="page-head">
@@ -733,6 +1018,13 @@ function renderDashboard(main) {
         <button class="btn ghost" id="dash-token">${icon("ticket")} Generar ficha</button>
       </div>
     </div>
+
+    ${pendingPayments.length ? `
+      <div class="notice warn">
+        ${icon("money")}
+        <div><strong>${pendingPayments.length} ${pendingPayments.length === 1 ? "aviso de pago" : "avisos de pago"} por revisar</strong><br>Verifica el pago en PayPal y activa el premium desde Administración.</div>
+        <button class="btn soft small" data-go="admin">Revisar</button>
+      </div>` : ""}
 
     <div class="stats">
       ${statCard("Pacientes", state.patients.length, "users", "teal", "Registrados en total")}
@@ -1283,6 +1575,7 @@ function renderAdmin(main) {
   const trial = list.filter((u) => !u.admin && !u.blocked && accountState({ ...u, admin: false }).label === "Prueba gratis").length;
   const expired = list.filter((u) => !u.admin && accountState({ ...u, admin: false }).label === "Vencida").length;
   const blocked = list.filter((u) => !u.admin && u.blocked).length;
+  const requests = state.paymentRequests.filter((r) => r.status === "pending");
 
   main.innerHTML = `
     <div class="page-head">
@@ -1304,6 +1597,32 @@ function renderAdmin(main) {
       ${statCard("Vencidas", expired, "xCircle", "rose", "Sin plan premium")}
       ${statCard("Bloqueadas", blocked, "lock", "blue", "Bloqueo manual")}
     </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h3>Solicitudes de pago</h3>
+        <span class="badge ${requests.length ? "pending" : "completed"}">${requests.length} ${requests.length === 1 ? "pendiente" : "pendientes"}</span>
+      </div>
+      ${requests.length ? `
+        <div class="pay-requests">
+          ${requests.map((r) => {
+            const owner = list.find((u) => u.id === r.uid);
+            const label = owner?.name || r.name || r.email || r.uid;
+            return `<article class="pay-request">
+              <div class="cell-main"><span class="avatar">${esc(initials(label))}</span><div><strong>${esc(label)}</strong><span>${esc(r.email || owner?.email || "")}</span></div></div>
+              <div class="pay-request-note">
+                <span>Avisó el ${esc(fmtDateTime(r.updatedAt || r.createdAt))}</span>
+                ${r.note ? `<p>“${esc(r.note)}”</p>` : `<p class="sub">Sin nota adicional.</p>`}
+              </div>
+              <div class="row-actions">
+                <a class="btn ghost small" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("money")} Ver PayPal</a>
+                ${owner ? `<button class="btn soft small" data-approve="${esc(r.uid)}">${icon("check")} Activar premium</button>` : ""}
+                <button class="btn danger small" data-dismiss="${esc(r.uid)}">Descartar</button>
+              </div>
+            </article>`;
+          }).join("")}
+        </div>` : `<div class="empty">No hay avisos de pago pendientes. Cuando un usuario pulse «Ya pagué», aparecerá aquí.</div>`}
+    </section>
 
     <section class="card">
       <p class="sub" style="margin:0 0 14px">Verifica el pago en PayPal antes de activar Premium. Cada activación suma ${PREMIUM_DAYS} días.</p>
@@ -1358,6 +1677,12 @@ function renderAdmin(main) {
   $$("[data-plan]", main).forEach((btn) => {
     btn.addEventListener("click", () => updateUserPlan(btn.dataset.plan, btn.dataset.action));
   });
+  $$("[data-approve]", main).forEach((btn) => {
+    btn.addEventListener("click", () => approvePayment(btn.dataset.approve));
+  });
+  $$("[data-dismiss]", main).forEach((btn) => {
+    btn.addEventListener("click", () => dismissPayment(btn.dataset.dismiss));
+  });
 }
 
 async function updateUserPlan(uid, action) {
@@ -1397,6 +1722,35 @@ async function updateUserPlan(uid, action) {
   await refresh();
 }
 
+async function approvePayment(uid) {
+  const u = state.users.find((x) => x.id === uid);
+  if (!u) {
+    toast("No se encontró el perfil de esa cuenta.", "error");
+    return;
+  }
+  const currentPremium = toDate(u.premiumUntil)?.getTime() || 0;
+  const premiumUntil = new Date(Math.max(Date.now(), currentPremium) + PREMIUM_DAYS * 86400000);
+  await db.collection("users").doc(uid).update({
+    plan: "premium",
+    blocked: false,
+    premiumUntil,
+    planUpdatedAt: FV.serverTimestamp(),
+    planUpdatedBy: state.user.uid
+  });
+  await db.collection("paymentRequests").doc(uid).delete().catch(() => {});
+  await log("plan_update", `Pago confirmado: ${u.email}. +${PREMIUM_DAYS} días de premium hasta ${fmtDate(premiumUntil)}.`);
+  toast(`${u.name || u.email}: premium activo hasta ${fmtDate(premiumUntil)}.`);
+  await refresh();
+}
+
+async function dismissPayment(uid) {
+  const u = state.users.find((x) => x.id === uid);
+  await db.collection("paymentRequests").doc(uid).delete();
+  await log("payment_dismissed", `Aviso de pago descartado: ${u?.email || uid}.`);
+  toast("Solicitud descartada. El usuario puede volver a enviar el aviso.");
+  await refresh();
+}
+
 /* ============ Ajustes ============ */
 function renderSettings(main) {
   const u = state.user;
@@ -1422,9 +1776,14 @@ function renderSettings(main) {
           <div class="plan-box" style="margin-top:14px">
             <div><span>Premium</span><strong>${PREMIUM_PRICE_LABEL} · ${PREMIUM_DAYS} días</strong></div>
           </div>
-          <p class="sub" style="margin-top:10px">Paga con PayPal y escribe el correo de tu cuenta en la nota. Muestra el comprobante a un administrador para activar tus ${PREMIUM_DAYS} días.</p>
-          <a class="btn soft" style="margin-top:10px" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("shield")} Pagar premium (${PREMIUM_PRICE_LABEL})</a>
+          ${state.myPaymentRequest?.status === "pending" ? `<div class="notice ok">${icon("checkCircle")}<div><strong>Aviso enviado</strong><br>Enviado el ${esc(fmtDateTime(state.myPaymentRequest.updatedAt || state.myPaymentRequest.createdAt))} — un administrador revisará tu pago.</div></div>` : ""}
+          <p class="sub" style="margin-top:10px">Paga con PayPal y escribe el correo de tu cuenta en la nota. Después pulsa «Ya pagué»: un administrador confirmará el pago y activará tus ${PREMIUM_DAYS} días.</p>
+          <div class="row-actions" style="margin-top:10px">
+            <a class="btn soft" href="${PREMIUM_PAYMENT_URL}" target="_blank" rel="noopener">${icon("money")} Pagar premium (${PREMIUM_PRICE_LABEL})</a>
+            <button class="btn ghost" id="settings-pay-notice">${icon("checkCircle")} ${state.myPaymentRequest?.status === "pending" ? "Ver aviso enviado" : "Ya pagué"}</button>
+          </div>
         ` : ""}
+        ${!u.admin && acc.label === "Premium" ? `<div class="notice ok" style="margin-top:14px">${icon("shield")}<div><strong>Premium activo</strong><br>${esc(acc.detail)}.</div></div>` : ""}
         <div class="row-actions" style="margin-top:20px">
           <button class="btn ghost" id="reset-pass">${icon("lock")} Cambiar contraseña</button>
           <button class="btn danger" id="logout-2">${icon("logout")} Cerrar sesión</button>
@@ -1450,6 +1809,9 @@ function renderSettings(main) {
       toast(errorMessage(err), "error");
     }
   });
+  $("#settings-pay-notice")?.addEventListener("click", () => openPaymentNotice(async () => {
+    await refresh();
+  }));
   $("#logout-2").addEventListener("click", logout);
 }
 
