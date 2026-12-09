@@ -38,8 +38,15 @@ El registro público crea cuentas de **recepción** con una prueba gratis de **1
 - Cada activación **suma** 30 días al premium existente; no reinicia el contador. La extensión de prueba también suma 15 días.
 - **Pago manual con PayPal:** en la pantalla de vencimiento y en **Ajustes** aparece el botón “Pagar premium (2 USD)”. El enlace está en `public/app.js`:
   `https://paypal.me/pintaconmigo227/2USD`.
-  El usuario paga escribiendo el correo de su cuenta en la nota de PayPal, muestra el comprobante a un administrador y este activa los 30 días desde **Administración**. El enlace es público (no es un secreto) y se puede cambiar sin tocar las reglas.
+  El usuario paga escribiendo el correo de su cuenta en la nota de PayPal y después pulsa **“Ya pagué”**; eso crea un aviso en `paymentRequests/{uid}`. El administrador revisa la solicitud en **Administración**, verifica el pago en PayPal y pulsa **“Activar premium”** para sumar 30 días (o **“Descartar”** para eliminar el aviso).
+- El aviso **no activa el premium automáticamente**: solo el administrador puede cambiarlo. El enlace de PayPal es público (no es un secreto) y se puede cambiar sin tocar las reglas.
 - Si más adelante se quiere cobro automático, el cambio de plan debe hacerse solo tras un evento de pago firmado y verificado en el servidor (por ejemplo, webhook de PayPal o Stripe). No se debe activar premium confiando solo en el navegador.
+
+## Bienvenida y cuentas de demostración
+
+- Al cerrar sesión o entrar sin cuenta se muestra una página de bienvenida con las funciones de la app, la prueba gratis de 15 días y el plan premium.
+- Al pie de esa página están publicadas las **cuentas de demostración** (doctor y recepción) para probar la app sin registrarse. Son cuentas de prueba: no deben usarse para guardar información real de pacientes.
+- La página de inicio de sesión también muestra esas credenciales de demostración y un enlace para volver a la bienvenida.
 
 ## Seguridad
 
@@ -69,7 +76,7 @@ firebase deploy --only firestore:rules
 
 ## Colecciones de Firestore
 
-`users`, `patients`, `tokens`, `prescriptions`, `bills`, `appointments`, `counters`, `auditLogs`.
+`users`, `patients`, `tokens`, `prescriptions`, `bills`, `appointments`, `counters`, `auditLogs`, `paymentRequests`.
 
 ## Nota
 
