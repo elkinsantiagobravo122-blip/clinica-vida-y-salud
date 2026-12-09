@@ -52,7 +52,7 @@ El registro público crea cuentas de **recepción** con una prueba gratis de **1
 
 - Todas las lecturas y escrituras se validan en el servidor con reglas de Firestore.
 - Ningún dato privado se expone en respuestas públicas.
-- No se guardan contraseñas, secretos ni credenciales en el repositorio.
+- No se guardan contraseñas, secretos ni credenciales reales. Las cuentas de demostración son públicas, de solo prueba y no deben usarse con datos reales.
 - El registro no permite elegir rol ni declarar un correo distinto al de la cuenta autenticada.
 - El plan, el vencimiento y el bloqueo solo los puede modificar un administrador.
 - Las cuentas vencidas o bloqueadas no pueden leer ni escribir datos clínicos, aunque llamen directo a la API.
